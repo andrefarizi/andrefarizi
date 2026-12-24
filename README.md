@@ -8,6 +8,13 @@
   <img src="./assets/card.svg" width="100%" alt="Andre Al Farizi Sebayang, full stack developer, web and mobile">
 </picture></p>
 
+## Profile scan
+
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/scan-narrow.svg">
+  <img src="./assets/scan.svg" width="100%" alt="Profile scan with an ASCII portrait of Andre: Universitas Sumatera Utara, Information Technology, web, mobile and database">
+</picture></p>
+
 ## About me
 
 I study Information Technology at Universitas Sumatera Utara and build web and mobile apps, from the database up to the screen.
@@ -19,18 +26,11 @@ I study Information Technology at Universitas Sumatera Utara and build web and m
 
 <p><img src="./assets/coder.gif" width="100%" alt="Animated character typing on a glowing keyboard"></p>
 
-## Profile scan
-
-<p><picture>
-  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/scan-narrow.svg">
-  <img src="./assets/scan.svg" width="100%" alt="Profile scan with an ASCII portrait of Andre: Universitas Sumatera Utara, Information Technology, web, mobile and database">
-</picture></p>
-
 ## Tech stack
 
 <p><picture>
   <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/stack-narrow.svg">
-  <img src="./assets/stack.svg" width="100%" alt="Programming languages: Python, PHP, JavaScript, TypeScript, Dart, Kotlin, Java, C++, C. Frameworks: Laravel, Livewire, Filament, Next.js, Express, Flutter, Jetpack Compose, Tailwind CSS, Bootstrap. Markup and style: HTML, CSS. Libraries and runtime: React, Three.js, Node.js, Vite. Database: Supabase, Neon, PostgreSQL, MySQL, MariaDB, SQLite, Prisma, SPARQL. Data and ML: pandas, NumPy, scikit-learn, Streamlit, Jupyter. Platforms and APIs: Android, Google Maps, Gemini. Tools: Git, GitHub, Docker, Nginx, Vercel, Figma, VS Code, Gradle">
+  <img src="./assets/stack.svg" width="100%" alt="Programming languages: Python, PHP, JavaScript, TypeScript, Dart, Kotlin, Java, C++, C. Frameworks: Laravel, Livewire, Filament, Next.js, Express, Flutter, Jetpack Compose, Tailwind CSS, Bootstrap. Markup and style: HTML, CSS. Libraries and runtime: React, Three.js, Node.js, Vite. Database: Supabase, Neon, PostgreSQL, MySQL, MariaDB, SQLite, Prisma, SPARQL. Data and ML: pandas, NumPy, scikit-learn, Streamlit, Jupyter. Platforms and APIs: Android, Google Maps, Midtrans, Gemini. Tools: Git, GitHub, Docker, Nginx, Vercel, Figma, VS Code, Gradle">
 </picture></p>
 
 ## GitHub stats

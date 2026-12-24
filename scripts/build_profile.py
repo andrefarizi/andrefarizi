@@ -6,11 +6,15 @@
 Every panel is a self-contained SVG: text is stored as outlines, so nothing is
 loaded from another server when the README is viewed.
 """
+import base64
 import datetime as dt
 import html
+import io
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -86,14 +90,32 @@ class Svg:
         self.add(f'<g fill="{fill}" transform="translate({x:.1f} {y:.1f}) scale({k:.4f} {-k:.4f})" {extra}>{"".join(out)}</g>')
         return pen_x * k
 
-    def frame(self, title=None, right=None):
+    def dots(self, x, y):
+        for i, tone in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+            self.add(f'<circle cx="{x + i * 18}" cy="{y}" r="5.5" fill="{tone}"/>')
+
+    def frame(self, title=None, right=None, dots=True):
         w, h = self.w, self.h
         self.add(f'<rect x="1.5" y="1.5" width="{w-3}" height="{h-3}" rx="14" fill="{BG}" stroke="url(#edge)" stroke-width="3"/>')
         if title:
             self.add(f'<path d="M3 40H{w-3}" stroke="{LINE}"/>')
-            self.text(24, 26, title, "m", 13, MUTED)
+            if dots:
+                self.dots(24, 21.5)
+            self.text(w / 2 if dots else 24, 26, title, "m", 13, MUTED, "middle" if dots else "start")
         if right:
             self.text(w - 24, 26, right, "m", 13, MUTED, "end")
+
+    def window(self, title):
+        """Glass window: dark title bar with dots over a blue body. Fill panels on it with url(#pane)."""
+        w, h = self.w, self.h
+        self.defs["body"] = ('<linearGradient id="body" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1a4c8c"/><stop offset=".5" stop-color="#123763"/><stop offset="1" stop-color="#1d4fa0"/></linearGradient>'
+                             '<linearGradient id="pane" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c2447"/><stop offset="1" stop-color="#091a34"/></linearGradient>'
+                             f'<clipPath id="win"><rect x="1.5" y="1.5" width="{w - 3}" height="{h - 3}" rx="18"/></clipPath>')
+        self.add(f'<g clip-path="url(#win)"><rect width="{w}" height="{h}" fill="url(#body)"/><rect width="{w}" height="42" fill="{BG}"/></g>'
+                 f'<path d="M2 42H{w - 2}" stroke="{SOFT}" stroke-opacity=".7" stroke-width="1.5"/>'
+                 f'<rect x="1.5" y="1.5" width="{w - 3}" height="{h - 3}" rx="18" fill="none" stroke="{SOFT}" stroke-width="2.4"/>')
+        self.dots(24, 22)
+        self.text(w / 2, 26.5, title, "m", 13, TEXT, "middle")
 
     def save(self, name):
         edge = ('<linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5db0ff"/>'
@@ -112,8 +134,45 @@ def fetch(url):
     headers = {"User-Agent": "profile-readme"}
     if "api.github.com" in url and os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as res:
-        return res.read().decode("utf-8")
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as res:
+                return res.read().decode("utf-8")
+        except urllib.error.HTTPError as err:
+            if attempt == 3 or err.code not in (403, 429, 500, 502, 503, 504):
+                raise
+            # Rate limited or a hiccup: wait as long as GitHub asks, at most about a minute.
+            reset = err.headers.get("X-RateLimit-Reset") if err.headers.get("X-RateLimit-Remaining") == "0" else None
+            wait = int(err.headers.get("Retry-After") or 0) or (int(reset) - time.time() + 2 if reset else 5 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 3:
+                raise
+            wait = 5 * (attempt + 1)
+        time.sleep(min(65, max(1, wait)))
+
+
+def search_totals(main_lang):
+    """Commit and pull request totals. The search API is strict, so the last good result is kept as a fallback."""
+    saved = ROOT / "assets" / "totals.json"
+    try:
+        url = f"https://api.github.com/search/commits?q=author:{USER}&sort=author-date&per_page=100&page="
+        by_commit = {}
+        for page_no in range(1, 11):
+            found = json.loads(fetch(url + str(page_no)))
+            for item in found["items"]:
+                lang = main_lang.get(item["repository"]["full_name"])
+                if lang:
+                    by_commit[lang] = by_commit.get(lang, 0) + 1
+            if page_no * 100 >= found["total_count"]:
+                break
+        pulls = json.loads(fetch(f"https://api.github.com/search/issues?q=author:{USER}+type:pr&per_page=1"))["total_count"]
+        totals = {"commits": found["total_count"], "pulls": pulls, "by_commit": by_commit}
+        saved.write_text(json.dumps(totals, indent=1) + "\n", encoding="utf-8", newline="\n")
+        return totals
+    except (urllib.error.URLError, TimeoutError) as err:
+        detail = err.read().decode("utf-8", "replace")[:200] if isinstance(err, urllib.error.HTTPError) else ""
+        print(f"::warning::Search totals kept from the last run: {err} {detail}".replace("\n", " "))
+        return json.loads(saved.read_text(encoding="utf-8"))
 
 
 def load_data():
@@ -142,22 +201,9 @@ def load_data():
     skip = {"HTML", "CSS", "Jupyter"}
     ranked = sorted(((n, s) for n, s in sizes.items() if n not in skip), key=lambda p: -p[1])
 
-    by_repo, by_commit = {}, {}
+    by_repo = {}
     for lang in main_lang.values():
         by_repo[lang] = by_repo.get(lang, 0) + 1
-    search = f"https://api.github.com/search/commits?q=author:{USER}&sort=author-date&per_page=100&page="
-    commits, page_no = 0, 1
-    while page_no <= 10:
-        found = json.loads(fetch(search + str(page_no)))
-        commits = found["total_count"]
-        for item in found["items"]:
-            lang = main_lang.get(item["repository"]["full_name"])
-            if lang:
-                by_commit[lang] = by_commit.get(lang, 0) + 1
-        if page_no * 100 >= commits:
-            break
-        page_no += 1
-    pulls = json.loads(fetch(f"https://api.github.com/search/issues?q=author:{USER}+type:pr&per_page=1"))["total_count"]
 
     longest = run = 0
     for _, n, _ in days:
@@ -172,55 +218,99 @@ def load_data():
         "days": days, "total": sum(n for _, n, _ in days), "active": sum(n > 0 for _, n, _ in days),
         "longest": longest, "current": current, "best": max(days, key=lambda d: d[1]),
         "repos": len(repos), "langs": [n for n, _ in ranked],
-        "by_repo": by_repo, "by_commit": by_commit, "commits": commits, "pulls": pulls,
+        "by_repo": by_repo, **search_totals(main_lang),
     }
 
 
 # ---------------------------------------------------------------- panels
 
+BLOCKS = {
+    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "N": ("10001", "11001", "11001", "10101", "10011", "10011", "10001"),
+    "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
+    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+    "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+}
+
+
+def block_frame(word, yaws, cols, rows, unit, cw, ch, gap, depth, pitch):
+    """One frame of solid block letters, each turned by its own angle.
+
+    Returns rows of characters: f front face, s side wall, u underside, space for nothing.
+    """
+    from math import cos, sin
+    span = len(word) * 5 + (len(word) - 1) * gap
+    steps = 14
+    grid = [[" "] * cols for _ in range(rows)]
+    for r in range(rows):
+        y0 = (r + .5) * ch / unit - .45
+        for c in range(cols):
+            x0 = (c + .5) * cw / unit - (cols * cw / unit - span) / 2
+            best = None
+            for i, letter in enumerate(word):
+                mid = i * (5 + gap) + 2.5
+                if abs(x0 - mid) > 3.6:
+                    continue
+                shape, was = BLOCKS[letter], None
+                for k in range(steps + 1):
+                    z = depth * (k / steps - .5)
+                    # Undo the turn of this letter to find which block the eye meets at this depth.
+                    x = (x0 - mid - z * sin(yaws[i])) / cos(yaws[i]) + 2.5
+                    y = y0 + (z + depth / 2) * -pitch
+                    cell = (int(x // 1), int(y // 1))
+                    if 0 <= cell[0] < 5 and 0 <= cell[1] < 7 and shape[cell[1]][cell[0]] == "1":
+                        if best is None or k < best[0]:
+                            best = (k, "f" if k == 0 else "u" if was and was[1] != cell[1] else "s")
+                        break
+                    was = cell
+            if best:
+                grid[r][c] = best[1]
+    return ["".join(row) for row in grid]
+
+
 def header(narrow):
+    from math import pi, sin
     w = 420 if narrow else 860
     pad = 22 if narrow else 30
-    cw, ch = (4.7, 7) if narrow else (6.2, 9.4)
+    cw, ch = (3.2, 5) if narrow else (5.6, 8.6)
     cols = int((w - 2 * pad) / cw)
-    word = "ANDRE"
-    scale = 8
-    font = ImageFont.truetype(str(FONTS / FACES["h"]), 400)
-    box = font.getbbox(word)
-    mask = Image.new("L", (box[2] - box[0], box[3] - box[1]))
-    ImageDraw.Draw(mask).text((-box[0], -box[1]), word, 255, font)
-    rows = round(mask.height / mask.width * cols * cw / ch)
-    mask = mask.resize((cols * scale, rows * scale)).resize((cols, rows), Image.BOX)
-
-    top = 62
+    word, gap, depth, pitch = "ANDRE", 1.5, 1.7, .32
+    unit = (w - 2 * pad) / (len(word) * 5 + (len(word) - 1) * gap + 1.2)
+    rows = int(8.1 * unit / ch) + 1
+    top = 58
     base = top + rows * ch
-    h = round(base + 62)
+    h = round(base + 58)
     s = Svg(w, h, f"{NAME}. {GREETINGS[1]}.")
-    s.frame(f"{USER}@github: ~")
-    k = (cw / 0.6) / 1000
-    dur = 9
-    s.css.append("@keyframes on{0%{opacity:0}100%{opacity:1}}.c{animation:on .3s linear both}"
-                 f"@keyframes sweep{{0%,35%{{transform:translateX(-160px)}}75%,100%{{transform:translateX({w + 40}px)}}}}"
-                 f".sw{{animation:sweep {dur}s linear infinite}}")
+    s.frame(f"{USER}@github: ~", dots=False)
 
-    def letters(fill, extra=""):
-        s.add(f'<g fill="{fill}" {extra}>')
-        for c in range(cols):
-            col = []
-            for r in range(rows):
-                v = mask.getpixel((c, r))
-                if v > 70:
-                    gid = s.glyph("n", "=" if v > 190 else "-")
-                    col.append(f'<use href="#{gid}" y="{round(-(r * ch) / k)}"/>')
-            if col:
-                anim = "" if extra else f' class="c" style="animation-delay:{c * 0.01:.2f}s"'
-                s.add(f'<g{anim}><g transform="translate({pad + c * cw:.1f} {top + ch * .8:.1f}) scale({k:.4f} {-k:.4f})">{"".join(col)}</g></g>')
+    # Characters are pattern fills, so a whole frame is only a few short paths.
+    k = (cw / .6) / 1000
+    looks = {"f": ("$", "#b9dcff"), "s": ("=", ACCENT), "u": ("*", "#2f74cf")}
+    for name, (char, tone) in looks.items():
+        s.defs[f"p{name}"] = (f'<pattern id="p{name}" width="{cw}" height="{ch}" patternUnits="userSpaceOnUse">'
+                              f'<use href="#{s.glyph("n", char)}" fill="{tone}" transform="translate(0 {ch * .82:.2f}) scale({k:.5f} {-k * .92:.5f})"/></pattern>')
+    frames, loop3d = 48, 4.8
+    s.css.append(f"@keyframes fr{{0%{{visibility:visible}}{100 / frames:.4f}%,100%{{visibility:hidden}}}}.fr{{animation:fr {loop3d}s step-end infinite}}")
+    x1 = w - 2 * pad + 60
+    s.css.append(f"@keyframes wipe{{0%{{transform:translateX(-{x1}px)}}100%{{transform:none}}}}.wipe{{animation:wipe 1.5s linear .2s both}}"
+                 f"@keyframes ray{{0%{{opacity:0}}1%,92%{{opacity:1}}100%{{opacity:0}}}}.ray{{animation:ray 1.5s linear .2s both}}")
+    s.defs["wp"] = f'<clipPath id="wp"><rect class="wipe" x="-20" y="0" width="{x1}" height="{rows * ch:.1f}"/></clipPath>'
+    s.add(f'<g transform="translate({pad} {top})"><g clip-path="url(#wp)">')
+    for f in range(frames):
+        # The swing travels through the word: every letter follows the one before it.
+        yaws = [.62 * sin(2 * pi * (f / frames - i * .11)) for i in range(len(word))]
+        grid = block_frame(word, yaws, cols, rows, unit, cw, ch, gap, depth, pitch)
+        s.add(f'<g class="fr" visibility="{"visible" if f == 0 else "hidden"}" style="animation-delay:{loop3d * (f / frames - 1):.2f}s">')
+        for name in looks:
+            runs = "".join(f"M{m.start() * cw:.4g} {r * ch:.4g}h{len(m[0]) * cw:.4g}v{ch}h-{len(m[0]) * cw:.4g}z"
+                           for r, line in enumerate(grid) for m in re.finditer(name + "+", line))
+            if runs:
+                s.add(f'<path fill="url(#p{name})" d="{runs}"/>')
         s.add("</g>")
-    letters(ACCENT)
-    s.defs["beam"] = ('<linearGradient id="beam"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/>'
-                      '<stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-                      f'<mask id="bm" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect class="sw" y="0" width="140" height="{h}" fill="url(#beam)"/></mask>')
-    letters("#d8ecff", 'mask="url(#bm)"')
+    s.add(f'</g><g class="ray" opacity="0"><g class="wipe">')
+    for dx, thick, alpha in ((0, 2.2, 1), (-7, 1.4, .75), (-13, 1, .45)):
+        s.add(f'<rect x="{x1 - 20 + dx}" y="-6" width="{thick}" height="{rows * ch + 6:.0f}" fill="#eaf5ff" fill-opacity="{alpha}"/>')
+    s.add("</g></g></g>")
 
     size = 14 if narrow else 19
     adv = size * 0.6
@@ -253,41 +343,87 @@ def header(narrow):
     s.save(f"header{'-narrow' if narrow else ''}.svg")
 
 
-def chips(s, x, y, right, items, size, gap=8, pad=12, height=30, delay=None):
+def refresh_avatar():
+    """Keeps assets/avatar.jpg in step with the GitHub profile picture. The old file stays if the download fails."""
+    try:
+        with urllib.request.urlopen(f"https://github.com/{USER}.png?size=240", timeout=30) as res:
+            picture = Image.open(io.BytesIO(res.read())).convert("RGB").resize((216, 216), Image.LANCZOS)
+        picture.save(ASSETS / "avatar.jpg", quality=88)
+    except (OSError, ValueError) as err:
+        print(f"::warning::Profile picture kept from the last run: {err}")
+
+
+def spaced(s, x, y, text, key, size, fill, gap, anchor="start"):
+    """Letter-spaced line of text."""
+    if anchor == "end":
+        x -= sum(width(c, key, size) + gap for c in text) - gap
+    for c in text:
+        s.text(x, y, c, key, size, fill)
+        x += width(c, key, size) + gap
+
+
+def pills(s, x, y, right, items, size, pad, height, gap):
     x0 = x
     for i, item in enumerate(items):
-        cw = width(item, "m", size) + 2 * pad
-        if x + cw > right:
+        pw = width(item, "s", size) + 2 * pad
+        if x + pw > right:
             x, y = x0, y + height + gap
-        anim = f' class="chip" style="animation-delay:{delay + i * .06:.2f}s"' if delay is not None else ""
-        s.add(f'<g{anim}><rect x="{x:.1f}" y="{y}" width="{cw:.1f}" height="{height}" rx="6" fill="{INNER}" stroke="{LINE}"/>')
-        s.text(x + pad, y + height / 2 + size * .35, item, "m", size, TEXT)
+        s.add(f'<g class="pill" style="animation-delay:{.6 + i * .18:.2f}s"><rect x="{x:.1f}" y="{y}" width="{pw:.1f}" height="{height}" rx="{height / 2}" '
+              f'fill="#10284a" stroke="#4f8fd6" stroke-width="1.4"/>')
+        s.text(x + pad, y + height / 2 + size * .35, item, "s", size, TEXT)
         s.add("</g>")
-        x += cw + gap
+        x += pw + gap
     return y + height
 
 
 def card(d, narrow):
-    w, h = (420, 262) if narrow else (860, 214)
+    w, h, rim = (420, 272, 15) if narrow else (860, 260, 25)
     s = Svg(w, h, f"{NAME}, full stack developer. {d['total']} contributions in the last year.")
-    s.frame()
+    # Thick glass rim: a blue gradient with two soft lights drifting along it, and a dark panel inside.
+    s.defs["rim"] = ('<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1f5fae"/><stop offset=".5" stop-color="#163f7a"/>'
+                     '<stop offset="1" stop-color="#2b4fb8"/></linearGradient>'
+                     '<linearGradient id="rl" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a5d6ff"/><stop offset=".5" stop-color="#3f7fca"/><stop offset="1" stop-color="#86a8ff"/></linearGradient>'
+                     '<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b2142"/><stop offset=".55" stop-color="#081326"/><stop offset="1" stop-color="#0a1834"/></linearGradient>'
+                     '<radialGradient id="g1"><stop stop-color="#8fd0ff" stop-opacity=".95"/><stop offset="1" stop-color="#4aa3ff" stop-opacity="0"/></radialGradient>'
+                     '<radialGradient id="g2"><stop stop-color="#6f8cff" stop-opacity=".95"/><stop offset="1" stop-color="#4a63ff" stop-opacity="0"/></radialGradient>'
+                     '<linearGradient id="ln"><stop stop-color="#a5d6ff" stop-opacity="0"/><stop offset=".55" stop-color="#a5d6ff" stop-opacity=".75"/><stop offset="1" stop-color="#a5d6ff" stop-opacity="0"/></linearGradient>'
+                     f'<clipPath id="rc"><rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="26"/></clipPath>')
+    gx = w * .24
+    s.css.append(f"@keyframes ga{{0%,100%{{transform:none}}50%{{transform:translateX({w * .6:.0f}px)}}}}@keyframes gb{{0%,100%{{transform:none}}50%{{transform:translateX(-{w * .6:.0f}px)}}}}"
+                 ".ga{animation:ga 9s ease-in-out infinite}.gb{animation:gb 9s ease-in-out infinite}"
+                 "@keyframes pill{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}.pill{animation:pill .5s ease-out both}")
+    s.add(f'<g clip-path="url(#rc)"><rect width="{w}" height="{h}" fill="url(#rim)"/>'
+          f'<ellipse class="ga" cx="{gx:.0f}" cy="{rim * .5}" rx="{w * .2:.0f}" ry="{rim * 2.6}" fill="url(#g1)"/>'
+          f'<ellipse class="gb" cx="{w - gx:.0f}" cy="{h - rim * .5}" rx="{w * .22:.0f}" ry="{rim * 2.6}" fill="url(#g2)"/></g>')
+    s.add(f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="26" fill="none" stroke="url(#rl)" stroke-width="1.6"/>'
+          f'<rect x="{rim}" y="{rim}" width="{w - 2 * rim}" height="{h - 2 * rim}" rx="20" fill="url(#glass)" fill-opacity=".96" stroke="url(#rl)" stroke-opacity=".75" stroke-width="1.4"/>')
+
+    cx, cy, rad = (64, 68, 32) if narrow else (108, 105, 52)
+    photo = base64.b64encode((ASSETS / "avatar.jpg").read_bytes()).decode()
+    s.defs["face"] = f'<clipPath id="face"><circle cx="{cx}" cy="{cy}" r="{rad}"/></clipPath>'
+    s.add(f'<image x="{cx - rad}" y="{cy - rad}" width="{2 * rad}" height="{2 * rad}" clip-path="url(#face)" href="data:image/jpeg;base64,{photo}"/>'
+          f'<circle cx="{cx}" cy="{cy}" r="{rad}" fill="none" stroke="{SOFT}" stroke-width="{2.5 if narrow else 3.5}"/>')
     langs = d["langs"][:4]
     if narrow:
-        s.text(24, 42, f"@{USER}", "m", 14, SOFT)
-        s.text(24, 78, "Andre Al Farizi", "h", 29)
-        s.text(24, 110, "Sebayang", "h", 29)
-        s.text(24, 140, "Full stack developer, web and mobile", "b", 16, MUTED)
-        chips(s, 24, 158, w - 20, langs, 13, pad=10)
-        nw = s.text(24, 232, f"{d['total']:,}", "h", 26, SOFT)
-        s.text(34 + nw, 232, "contributions in the last year", "b", 16, MUTED)
+        s.add('<path d="M112 35Q214 17 320 34" fill="none" stroke="url(#ln)" stroke-width="1.4"/>')
+        spaced(s, 112, 48, f"@{USER}", "n", 13, SOFT, 1.6)
+        s.text(111, 77, "Andre Al Farizi", "h", 26)
+        s.text(111, 105, "Sebayang", "h", 26)
+        s.text(32, 136, "Full stack developer, web and mobile", "b", 16, SOFT)
+        pills(s, 32, 153, w - 24, langs, 13.5, 13, 30, 8)
+        nw = s.text(32, 233, f"{d['total']:,}", "h", 32, SOFT)
+        spaced(s, 44 + nw, 230, "CONTRIBUTIONS", "s", 12, MUTED, 2)
     else:
-        s.text(34, 52, f"@{USER}", "m", 15, SOFT)
-        s.text(33, 95, NAME, "h", 34)
-        s.text(34, 127, "Full stack developer, web and mobile", "b", 19, MUTED)
-        chips(s, 34, 152, 640, langs, 14)
-        s.text(w - 34, 95, f"{d['total']:,}", "h", 42, SOFT, "end")
-        s.text(w - 34, 122, "contributions", "b", 16, MUTED, "end")
-        s.text(w - 34, 143, "in the last year", "b", 16, MUTED, "end")
+        s.add('<path d="M186 58Q330 28 480 54" fill="none" stroke="url(#ln)" stroke-width="1.6"/>')
+        spaced(s, 186, 74, f"@{USER}", "n", 15.5, SOFT, 2.6)
+        s.text(184, 117, NAME, "h", 37)
+        s.text(186, 149, "Full stack developer, web and mobile", "b", 19, SOFT)
+        pills(s, 56, 176, w - 56, langs, 15, 20, 36, 14)
+        # The total sits in the vertical middle of the card, centred over its label.
+        label = "CONTRIBUTIONS"
+        across = sum(width(c, "s", 11.5) + 2 for c in label) - 2
+        s.text(w - 56 - across / 2, h / 2 + 4, f"{d['total']:,}", "h", 46, SOFT, "middle")
+        spaced(s, w - 56, h / 2 + 28, label, "s", 11.5, MUTED, 2, "end")
     s.save(f"card{'-narrow' if narrow else ''}.svg")
 
 
@@ -330,30 +466,41 @@ def about(narrow):
 
 def scan(d, narrow):
     rows_ = [
-        ("campus", "Universitas Sumatera Utara"), ("major", "Information Technology"),
-        ("focus", "Web, mobile, database"),
-        ("languages", ", ".join(d["langs"][:3])),
-        ("repositories", str(d["repos"])), ("active days", f"{d['active']} in the last year"),
-        ("longest streak", f"{d['longest']} days"), ("contact", f"github.com/{USER}"),
+        ("Subject", NAME), ("Role", "Full stack developer"),
+        ("Campus", "Universitas Sumatera Utara"), ("Major", "Information Technology"),
+        ("Focus", "Web, mobile, database"), ("Languages", ", ".join(d["langs"][:3])),
+        ("Repositories", str(d["repos"])), ("Contributions", f"{d['total']:,}"),
+        ("Active days", f"{d['active']} in the last year"), ("Longest streak", f"{d['longest']} days"),
+        ("Contact", f"github.com/{USER}"),
     ]
     w = 420 if narrow else 860
-    size = 12.5 if narrow else 14.5
-    pw = w - 40 if narrow else 390
+    edge, gap, top = (14, 12, 54) if narrow else (20, 14, 60)
     cw, ch = 3.4, 5.6
-    cols = int((pw - 24) / cw)
+    lw = w - 2 * edge if narrow else 390
     photo = Image.open(Path(__file__).resolve().parent / "portrait.png")
+    cols = int((lw - 24) / cw)
     rows = round(cols * cw * photo.height / photo.width / ch)
-    ph = round(rows * ch + 22)
-    row_h = 30 if narrow else (ph - 12) / len(rows_)
-    h = 56 + ph + (20 + round(row_h * len(rows_)) if narrow else 0) + 20
+    lh = round(38 + rows * ch + 8)
+    rx, ry = (edge, top + lh + gap) if narrow else (edge + lw + gap, top)
+    rw, rh = w - edge - rx, 46 + 27 * len(rows_) if narrow else lh
+    h = ry + rh + edge
     s = Svg(w, h, "Profile scan. " + "; ".join(f"{a}: {b}" for a, b in rows_))
-    s.frame("./profile-scan --live", None if narrow else f"{USER}@github")
-    s.add(f'<rect x="20" y="56" width="{pw}" height="{ph}" rx="8" fill="{INNER}" stroke="{LINE}"/>')
+
+    s.window("./profile-scan --live" if narrow else f"{USER}@github ~ $ ./profile-scan --live")
+    s.css.append("@keyframes live{0%,100%{opacity:1}50%{opacity:.25}}.live{animation:live 1.6s ease-in-out infinite}")
+    live = w - 22 - width("LIVE", "n", 12)
+    s.text(live, 26.5, "LIVE", "n", 12, SOFT)
+    s.add(f'<circle class="live" cx="{live - 11:.1f}" cy="22.3" r="3.6" fill="{SOFT}"/>')
+    for x, y, pw, ph, name in ((edge, top, lw, lh, "VISUAL.MAP"), (rx, ry, rw, rh, "SYSTEM.INFO")):
+        s.add(f'<rect x="{x}" y="{y}" width="{pw}" height="{ph}" rx="12" fill="url(#pane)" stroke="{SOFT}" stroke-opacity=".85" stroke-width="1.6"/>')
+        s.text(x + 16, y + 23, name, "n", 12, "#b9dcff")
+
     k = (cw / .6) / 1000
     ramp = ".:=+*#@"
     tones = ["#3a78c2", "#4a98ff", "#86c5ff", "#f0f7ff"]
     tone_of, alpha = (band.resize((cols, rows), Image.BOX) for band in photo.split())
-    layers = {t: [] for t in tones}
+    # Neighbouring equal characters become one pattern-filled strip, which keeps the scan light to animate.
+    strips = {}
     for r in range(rows):
         for c in range(cols):
             if alpha.getpixel((c, r)) < 128:
@@ -361,31 +508,40 @@ def scan(d, narrow):
             v = min(1, max(0, (tone_of.getpixel((c, r)) - 40) / 195))
             # Dark hair and shirt keep a dim character so the outline stays visible.
             char = ramp[min(6, 1 + round(v * 5.4))]
-            tone = tones[0 if v < .25 else 1 if v < .48 else 2 if v < .8 else 3]
-            layers[tone].append(f'<use href="#{s.glyph("n", char)}" x="{c * 600}" y="{round(-r * ch / k)}"/>')
-    s.add(f'<g transform="translate(32 {69 + ch * .8:.1f}) scale({k:.4f} {-k:.4f})">')
-    for tone, uses in layers.items():
-        s.add(f'<g fill="{tone}">{"".join(uses)}</g>')
-    s.add("</g>")
-    # One moving group holds the scan line and a cover below it, so the portrait
-    # appears exactly where the line has passed and is erased on the way back up.
-    s.defs["sl"] = ('<linearGradient id="sl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7cc0ff" stop-opacity="0"/>'
-                    '<stop offset="1" stop-color="#7cc0ff" stop-opacity=".38"/></linearGradient>'
-                    f'<clipPath id="pc"><rect x="21" y="57" width="{pw - 2}" height="{ph - 2}" rx="7"/></clipPath>')
-    off = ph + 50
-    s.css.append(f"@keyframes scan{{0%,2%{{transform:none}}46%,74%{{transform:translateY({off}px)}}98%,100%{{transform:none}}}}.scan{{animation:scan 9s linear infinite}}")
-    s.add(f'<g clip-path="url(#pc)"><g class="scan" transform="translate(0 {off})">'
-          f'<rect x="20" y="57" width="{pw}" height="{ph + 60}" fill="{INNER}"/>'
-          f'<rect x="20" y="13" width="{pw}" height="44" fill="url(#sl)"/>'
-          f'<rect x="20" y="56" width="{pw}" height="2" fill="#e4f2ff"/></g></g>')
-    x = 24 if narrow else 20 + pw + 28
-    y = 56 + ph + 34 if narrow else 56 + row_h * .5 + 11
+            tone = 0 if v < .25 else 1 if v < .48 else 2 if v < .8 else 3
+            line = strips.setdefault((char, tone), [])
+            if line and line[-1][0] == r and line[-1][1] + line[-1][2] == c:
+                line[-1][2] += 1
+            else:
+                line.append([r, c, 1])
+    px, py = edge + (lw - cols * cw) / 2, top + 38
+    # The scan only travels down: the portrait appears exactly where the line has passed,
+    # fades out once the line reaches the bottom, and the next scan starts from the top.
+    span = lh
+    off = span + 60
+    down = 4 + 78 * (span + 4) / (off + 4)
+    s.defs["sl"] = (f'<linearGradient id="sl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{SOFT}" stop-opacity="0"/><stop offset="1" stop-color="{SOFT}" stop-opacity=".38"/></linearGradient>'
+                    f'<clipPath id="seen"><rect class="scan" x="{edge}" y="{top - off - 20}" width="{lw}" height="{off + 20}" transform="translate(0 {off})"/></clipPath>'
+                    f'<clipPath id="area"><rect x="{edge + 1}" y="{top + 1}" width="{lw - 2}" height="{lh - 2}" rx="11"/></clipPath>')
+    s.css.append(f"@keyframes scan{{0%,4%{{transform:translateY(-4px)}}82%,94%{{transform:translateY({off}px)}}94.01%,100%{{transform:translateY(-4px)}}}}"
+                 f"@keyframes face{{0%,{down + 2:.1f}%{{opacity:1}}{down + 10:.1f}%,94%{{opacity:0}}94.02%,100%{{opacity:1}}}}"
+                 ".scan{animation:scan 7s linear infinite}.face{animation:face 7s linear infinite}")
+    s.add(f'<g clip-path="url(#seen)"><g class="face"><g transform="translate({px:.1f} {py:.1f})">')
+    for n, ((char, tone), line) in enumerate(strips.items()):
+        s.defs[f"v{n}"] = (f'<pattern id="v{n}" width="{cw}" height="{ch}" patternUnits="userSpaceOnUse">'
+                           f'<use href="#{s.glyph("n", char)}" fill="{tones[tone]}" transform="translate(0 {ch * .8:.2f}) scale({k:.5f} {-k:.5f})"/></pattern>')
+        s.add(f'<path fill="url(#v{n})" d="' + "".join(f"M{c * cw:.4g} {r * ch:.4g}h{size * cw:.4g}v{ch}h-{size * cw:.4g}z" for r, c, size in line) + '"/>')
+    s.add("</g></g></g>")
+
+    size = 12.5 if narrow else 13.5
+    row_h = 27 if narrow else (rh - 50) / len(rows_)
     for i, (a, b) in enumerate(rows_):
-        yy = y + i * row_h
-        s.text(x, yy, a, "m", size, MUTED)
-        s.text(w - 24, yy, b, "m", size, TEXT, "end")
-        if i < len(rows_) - 1:
-            s.add(f'<path d="M{x} {yy + row_h * .5 - 5:.1f}H{w - 24}" stroke="{LINE}" stroke-opacity=".6"/>')
+        yy = ry + 40 + row_h * (i + .5) + 1
+        s.text(rx + 16, yy, a, "n", size, SOFT)
+        s.text(rx + (134 if narrow else 146), yy, b, "m", size, TEXT)
+    s.add(f'<g clip-path="url(#area)"><g class="scan" transform="translate(0 {off})">'
+          f'<rect x="{edge}" y="{top - 48}" width="{lw}" height="48" fill="url(#sl)"/>'
+          f'<rect x="{edge}" y="{top - 1}" width="{lw}" height="2" fill="#e4f2ff"/></g></g>')
     s.save(f"scan{'-narrow' if narrow else ''}.svg")
 
 
@@ -396,32 +552,39 @@ STACK_ROWS = [["Programming languages"], ["Frameworks"], ["Markup and style", "L
 
 def stack(narrow):
     w, pad, gap, between = (420, 20, 8, 0) if narrow else (860, 28, 9, 24)
-    height, icon, head = 78, 28, 26
+    height, icon, head = 78, 30, 26
+    edge = "#4583c9"
     groups = {}
     for item in STACK:
         groups.setdefault(item["group"], []).append(item)
     s = Svg(w, 0, "Tech stack. " + ". ".join(f"{g}: {', '.join(i['name'] for i in items)}" for g, items in groups.items()))
     s.css.append("@keyframes tile{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}.tile{animation:tile .5s ease-out both}"
-                 f"@keyframes lit{{0%,6%,100%{{stroke:{LINE}}}3%{{stroke:{SOFT}}}}}.lit{{animation:lit 9s linear infinite}}")
+                 f"@keyframes lit{{0%,6%,100%{{stroke:{edge}}}3%{{stroke:#e4f2ff}}}}.lit{{animation:lit 9s linear infinite}}")
 
     def draw(item, x, y, tile, order):
-        drawn = icon * item.get("zoom", 1)
-        k = drawn / item["size"]
         s.add(f'<g class="tile" style="animation-delay:{order * .05:.2f}s">'
-              f'<rect class="lit" style="animation-delay:{1.5 + order * .3:.1f}s" x="{x:.1f}" y="{y:.1f}" width="{tile:.1f}" height="{height}" rx="8" fill="{INNER}" stroke="{LINE}"/>'
-              f'<path transform="translate({x + (tile - drawn) / 2:.1f} {y + 14 + (icon - drawn) / 2:.1f}) scale({k:.4f})" fill="#b9dcff" d="{item["path"]}"/>')
+              f'<rect class="lit" style="animation-delay:{1.5 + order * .3:.1f}s" x="{x:.1f}" y="{y:.1f}" width="{tile:.1f}" height="{height}" rx="10" fill="url(#pane)" stroke="{edge}" stroke-width="1.3"/>')
+        # Logos keep their own colours: full artwork where there is one, otherwise the brand colour.
+        if "art" in item:
+            bx, by, bw, bh = item["box"]
+            k = icon / max(bw, bh)
+            s.add(f'<g transform="translate({x + (tile - bw * k) / 2 - bx * k:.2f} {y + 14 + (icon - bh * k) / 2 - by * k:.2f}) scale({k:.4f})">{item["art"]}</g>')
+        else:
+            drawn = icon * item.get("zoom", 1)
+            k = drawn / item["size"]
+            s.add(f'<path transform="translate({x + (tile - drawn) / 2:.1f} {y + 14 + (icon - drawn) / 2:.1f}) scale({k:.4f})" fill="{item["fill"]}" d="{item["path"]}"/>')
         size = min(13, 13 * (tile - 8) / width(item["name"], "b", 13))
         s.text(x + tile / 2, y + 63, item["name"], "b", size, TEXT, "middle")
         s.add("</g>")
 
-    y = 70
+    y = 74
     lines = [[g] for line in STACK_ROWS for g in line] if narrow else STACK_ROWS
     for r, line in enumerate(lines):
         count = 4 if narrow else sum(len(groups[g]) for g in line)
         tile = (w - 2 * pad - gap * (count - len(line)) - between * (len(line) - 1)) / count
         x, rows = pad, 1
         for g in line:
-            s.text(x, y, g, "s", 16, SOFT)
+            s.text(x, y, g, "s", 16, "#dceeff")
             for i, item in enumerate(groups[g]):
                 row, col = divmod(i, count)
                 draw(item, x + col * (tile + gap), y + 12 + row * (height + gap), tile, r + row + col)
@@ -430,7 +593,8 @@ def stack(narrow):
         y += 12 + rows * (height + gap) - gap + head + 8
     s.h = round(y - head - 8 + pad)
     body, s.body = s.body, []
-    s.frame("ls stack/", None if narrow else f"{len(STACK)} entries")
+    s.window("ls stack/")
+    s.text(w - 24, 26.5, f"{len(STACK)} entries", "m", 13, MUTED, "end")
     s.body += body
     s.save(f"stack{'-narrow' if narrow else ''}.svg")
 
@@ -557,9 +721,28 @@ def stats(d, narrow):
     label = cy + rad + 34
     s.text(cx, label, "Current streak", "s", 16, SOFT, "middle")
     s.text(cx, label + 22, day_range(d["days"], "current"), "b", 13.5, MUTED, "middle")
+    # Left ring: one segment per month, brighter for busier months. Right ring: the
+    # longest streak is the full circle that the current streak is measured against.
+    small = 44 if narrow else 48
+    months_ = {}
+    for day, n, _ in d["days"]:
+        months_[(day.year, day.month)] = months_.get((day.year, day.month), 0) + n
+    peak = max(months_.values()) or 1
+    s.css.append("@keyframes seg{0%{opacity:0}100%{opacity:1}}.seg{animation:seg .4s ease-out both}")
+    for i, key in enumerate(sorted(months_)):
+        n, one = months_[key], 1 / len(months_)
+        tone = LEVELS[min(4, 1 + round(3 * (n / peak) ** .5))] if n else LEVELS[0]
+        s.add(f'<path class="seg" style="animation-delay:{i * .1:.1f}s" fill="{tone}" d="{arc(cx - side, cy, small - 4, small + 4, i * one + .006, (i + 1) * one - .006)}"/>')
+    full = 2 * 3.14159 * small
+    s.css.append(f"@keyframes full{{0%{{stroke-dashoffset:{full:.1f}}}100%{{stroke-dashoffset:0}}}}.full{{animation:full 1.8s cubic-bezier(.2,.7,.2,1) both}}")
+    s.add(f'<circle cx="{cx + side}" cy="{cy}" r="{small}" fill="none" stroke="{LEVELS[1]}" stroke-width="8"/>')
+    if d["longest"]:
+        s.add(f'<circle class="full" cx="{cx + side}" cy="{cy}" r="{small}" fill="none" stroke="{ACCENT}" stroke-width="8" '
+              f'stroke-dasharray="{full:.1f} {full:.1f}" transform="rotate(-90 {cx + side} {cy})"/>')
     for x, value, name, note in ((cx - side, f"{d['total']:,}", "Contributions", f"since {first:%b %Y}"),
                                  (cx + side, str(d["longest"]), "Longest streak", day_range(d["days"], "longest"))):
-        s.text(x, cy + 11, value, "h", 30, TEXT, "middle")
+        size = min(28, 28 * 1.35 * small / width(value, "h", 28))
+        s.text(x, cy + size * .36, value, "h", size, TEXT, "middle")
         s.text(x, label, name, "s", 14 if narrow else 16, SOFT, "middle")
         s.text(x, label + 22, note, "b", 13.5, MUTED, "middle")
     s.save(f"stats{'-narrow' if narrow else ''}.svg")
@@ -649,6 +832,7 @@ def months(d, narrow):
 
 if __name__ == "__main__":
     data = load_data()
+    refresh_avatar()
     for small in (False, True):
         header(small)
         card(data, small)

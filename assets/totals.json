@@ -1,0 +1,12 @@
+{
+ "commits": 906,
+ "pulls": 20,
+ "by_commit": {
+  "Dart": 215,
+  "PHP": 64,
+  "TypeScript": 214,
+  "Kotlin": 166,
+  "Jupyter": 15,
+  "Java": 19
+ }
+}
