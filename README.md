@@ -1,136 +1,81 @@
-<div align="center">
-  
-<!-- Header Banner -->
-<img width="100%" src="./assets/banner.svg" alt="Andre Al Farizi Sebayang"/>
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/header-narrow.svg">
+  <img src="./assets/header.svg" width="100%" alt="ANDRE. Halo, saya Andre Al Farizi Sebayang. Welcome to my GitHub profile.">
+</picture></p>
 
-<!-- Typing SVG -->
-<img src="https://readme-typing-svg.herokuapp.com?font=Fira+Code&weight=600&size=28&duration=3000&pause=1000&color=0FS2BA&center=true&vCenter=true&multiline=true&repeat=true&width=800&height=80&lines=%F0%9F%91%8B+Halo!+Saya+Andre+Al+Farizi+Sebayang;Welcome+to+my+GitHub+Profile!" alt="Typing SVG" />
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/card-narrow.svg">
+  <img src="./assets/card.svg" width="100%" alt="Andre Al Farizi Sebayang, full stack developer, web and mobile">
+</picture></p>
 
+## <img src="./assets/wave.gif" width="28" alt=""> About me
 
-</div>
-
----
-
-<!-- About Me -->
-## <img src="https://media.giphy.com/media/hvRJCLFzcasrR4ia7z/giphy.gif" width="30"> About Me
+I study Information Technology at Universitas Sumatera Utara and build web and mobile apps, from the database up to the screen.
 
 ```python
 class Andre:
     def __init__(self):
-        self.name        = "Andre Al Farizi Sebayang"
-        self.role        = "Full Stack Developer"
-        self.university  = "Universitas Sumatera Utara"
-        self.major       = "Information Technology"
-        self.languages   = ["Python", "Java", "PHP", "JavaScript", "TypeScript", "C++", "C"]
-        self.frameworks  = ["Laravel", "React", "Next.js", "Tailwind CSS"]
-        self.interests   = [
-            "Problem Solving",
-            "Learning New Tech Stacks",
-            "Building Cool Stuff",
-        ]
-        self.goal        = "Become a great Software Engineer 🎯"
-        self.currently_learning = "Always something new! 🚀"
+        self.name = "Andre Al Farizi Sebayang"
+        self.role = "Full Stack Developer"
+        self.university = "Universitas Sumatera Utara"
+        self.major = "Information Technology"
+        self.stack = {
+            "languages": ["Python", "PHP", "JavaScript", "TypeScript", "Dart", "Kotlin", "Java", "C++", "C"],
+            "web": ["Laravel", "React", "Next.js", "Express", "Tailwind CSS"],
+            "mobile": ["Flutter", "Jetpack Compose"],
+            "database": ["Supabase", "Neon", "PostgreSQL", "MySQL"],
+            "data": ["pandas", "scikit-learn", "Streamlit"],
+        }
+        self.interests = ["Problem solving", "Learning new tech stacks", "Building useful things"]
+        self.goal = "Become a great software engineer"
 
     def say_hi(self):
-        print("I love tackling challenging problems through code.")
-        print("Always excited to explore and learn new technologies!")
-        print("Let's build something awesome together! 💻")
+        print(f"Hi, I'm {self.name}. Let's build something together.")
 
-me = Andre()
-me.say_hi()
+
+Andre().say_hi()
 ```
 
 <div align="center">
-  <img src="https://media.giphy.com/media/RbDKaczqWovIugyJmW/giphy.gif" width="520" alt="Hacker GIF"/>
+  <img src="./assets/coder.gif" width="520" alt="Animated character typing on a glowing keyboard">
 </div>
 
----
+## Profile scan
 
-<!-- Tech Stack -->
-## 🛠️ Tech Stack
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/scan-narrow.svg">
+  <img src="./assets/scan.svg" width="100%" alt="Profile scan with an ASCII portrait of Andre: Universitas Sumatera Utara, Information Technology, web, mobile and database">
+</picture></p>
 
-<div align="center">
+## Tech stack
 
-### 🔤 Programming Languages
-<p>
-  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"/>
-  <img src="https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java"/>
-  <img src="https://img.shields.io/badge/PHP-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP"/>
-  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"/>
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"/>
-  <img src="https://img.shields.io/badge/C++-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++"/>
-  <img src="https://img.shields.io/badge/C-A8B9CC?style=for-the-badge&logo=c&logoColor=black" alt="C"/>
-</p>
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/stack-narrow.svg">
+  <img src="./assets/stack.svg" width="100%" alt="Languages: Python, PHP, JavaScript, TypeScript, Dart, Kotlin, Java, C++, C. Front end: HTML, CSS, Bootstrap, Tailwind CSS, React, Next.js, Vite, Three.js. Back end: Laravel, Livewire, Filament, Node.js, Express, Prisma. Mobile: Flutter, Jetpack Compose, Android. Database: Supabase, Neon, PostgreSQL, MySQL, MariaDB, SQLite, SPARQL. Data and ML: pandas, NumPy, scikit-learn, Streamlit, Jupyter. APIs: Google Maps, Midtrans, Gemini. Tools: Git, GitHub, Docker, Nginx, Vercel, Figma, VS Code.">
+</picture></p>
 
-### 🌐 Frontend
-<p>
-  <img src="https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white" alt="HTML5"/>
-  <img src="https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white" alt="CSS3"/>
-  <img src="https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"/>
-  <img src="https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind CSS"/>
-</p>
+## Selected projects
 
-### 🗄️ Database
-<p>
-  <img src="https://img.shields.io/badge/PostgreSQL-336791?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
-  <img src="https://img.shields.io/badge/MySQL-4479A1?style=for-the-badge&logo=mysql&logoColor=white" alt="MySQL"/>
-  <img src="https://img.shields.io/badge/MariaDB-003545?style=for-the-badge&logo=mariadb&logoColor=white" alt="MariaDB"/>
-</p>
+| Project | What it does | Built with |
+| :-- | :-- | :-- |
+| [ITLG Mobile](https://github.com/andrefarizi/ITLG-Pemob) and [Web](https://github.com/andrefarizi/ITLG-Desktop) | Runs computer lab classes: schedules, attendance by QR and location, quizzes, grades | Flutter, Next.js, Supabase |
+| [Pangora](https://github.com/andrefarizi/Pangora) | Plans healthy meals within a daily budget, with ingredient scanning and nearby food stalls | Kotlin, Jetpack Compose, Express, PostgreSQL |
+| [Kafe DeCafenta](https://github.com/andrefarizi/Kafe-DeCafenta) | Café ordering from the table, with cashier, kitchen and owner views and online payment | Next.js, Prisma, Neon, Midtrans |
+| [PetaUSU](https://github.com/andrefarizi/Navigasi_USU) | Finds routes across the USU campus with A* search, taking road closures and one-way streets into account | Java Swing, MySQL, Google Maps |
 
-### ⚙️ Framework & Tools
-<p>
-  <img src="https://img.shields.io/badge/Laravel-FF2D20?style=for-the-badge&logo=laravel&logoColor=white" alt="Laravel"/>
-  <img src="https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js"/>
-  <img src="https://img.shields.io/badge/Figma-F24E1E?style=for-the-badge&logo=figma&logoColor=white" alt="Figma"/>
-  <img src="https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white" alt="Git"/>
-  <img src="https://img.shields.io/badge/VS_Code-007ACC?style=for-the-badge&logo=visual-studio-code&logoColor=white" alt="VS Code"/>
-  <img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub"/>
-</p>
+## Activity
 
-</div>
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/activity-narrow.svg">
+  <img src="./assets/activity.svg" width="100%" alt="Contribution calendar for the last year, with a jet firing at the busiest days">
+</picture></p>
 
----
+<p><picture>
+  <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/signal-narrow.svg">
+  <img src="./assets/signal.svg" width="100%" alt="Share of code by language, with current streak, longest streak, active days and best day">
+</picture></p>
 
-<!-- GitHub Stats -->
-## 📊 GitHub Stats
-
-<div align="center">
-  <img width="49%" src="https://github-profile-summary-cards.vercel.app/api/cards/stats?username=andrefarizi&theme=github_dark" alt="GitHub Stats"/>
-  <img width="49%" src="https://streak-stats.demolab.com/?user=andrefarizi&theme=radical&hide_border=true&background=0d1117&ring=06d6a0&fire=00b4d8&currStreakLabel=06d6a0" alt="GitHub Streak"/>
-</div>
-
-<div align="center">
-  <img width="49%" src="https://github-profile-summary-cards.vercel.app/api/cards/repos-per-language?username=andrefarizi&theme=github_dark" alt="Top Languages by Repo"/>
-  <img width="49%" src="https://github-profile-summary-cards.vercel.app/api/cards/most-commit-language?username=andrefarizi&theme=github_dark" alt="Top Languages by Commit"/>
-</div>
-
-<!-- Activity Graph -->
-<div align="center">
-  <img width="98%" src="https://github-profile-summary-cards.vercel.app/api/cards/profile-details?username=andrefarizi&theme=github_dark" alt="Profile Details"/>
-</div>
-
----
-
-<!-- Snake Animation -->
-## 🐍 My Contributions
-
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/output/github-snake-dark.svg"/>
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/output/github-snake.svg"/>
-    <img alt="Snake animation" src="https://raw.githubusercontent.com/andrefarizi/andrefarizi/output/github-snake-dark.svg" width="100%"/>
-  </picture>
-</div>
-
----
-
-<!-- Footer -->
-<div align="center">
-  
-### 🤝 Let's Start a Project!
-
-<img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub"/>
-
-</div>
-
-<img width="100%" src="https://capsule-render.vercel.app/api?type=rect&color=0:000814,50:023e8a,100:000d1f&height=6&section=footer"/>
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/output/github-snake-dark.svg">
+  <img src="https://raw.githubusercontent.com/andrefarizi/andrefarizi/output/github-snake.svg" width="100%" alt="Snake eating the contribution calendar">
+</picture></p>
