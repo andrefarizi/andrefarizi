@@ -26,16 +26,8 @@ FONTS = Path(__file__).resolve().parent / "fonts"
 
 GREETINGS = ["Halo, saya Andre Al Farizi Sebayang", "Welcome to my GitHub profile"]
 
-STACK = [
-    ("Languages", ["Python", "PHP", "JavaScript", "TypeScript", "Dart", "Kotlin", "Java", "C++", "C"]),
-    ("Front end", ["HTML", "CSS", "Bootstrap", "Tailwind CSS", "React", "Next.js", "Vite", "Three.js"]),
-    ("Back end", ["Laravel", "Livewire", "Filament", "Node.js", "Express", "Prisma"]),
-    ("Mobile", ["Flutter", "Jetpack Compose", "Android"]),
-    ("Database", ["Supabase", "Neon", "PostgreSQL", "MySQL", "MariaDB", "SQLite", "SPARQL"]),
-    ("Data and ML", ["pandas", "NumPy", "scikit-learn", "Streamlit", "Jupyter"]),
-    ("APIs", ["Google Maps", "Midtrans", "Gemini"]),
-    ("Tools", ["Git", "GitHub", "Docker", "Nginx", "Vercel", "Figma", "VS Code"]),
-]
+# Logos: Simple Icons (CC0) and Devicon (MIT). Add an entry to stack.json to add a tile.
+STACK = json.loads((Path(__file__).resolve().parent / "stack.json").read_text(encoding="utf-8"))
 
 BG, INNER, LINE = "#081222", "#0c1a30", "#1f3d68"
 TEXT, MUTED, SOFT = "#e4efff", "#8fabd0", "#7cc0ff"
@@ -134,14 +126,38 @@ def load_data():
 
     repos = json.loads(fetch(f"https://api.github.com/users/{USER}/repos?per_page=100"))
     own = [r for r in repos if not r["fork"] and r["name"] != USER]
-    sizes = {}
+    sizes, main_lang = {}, {}
     for r in own:
+        parts = {}
         for lang, size in json.loads(fetch(r["languages_url"])).items():
-            lang = "PHP" if lang == "Blade" else lang
+            lang = {"Blade": "PHP", "Jupyter Notebook": "Jupyter"}.get(lang, lang)
+            parts[lang] = parts.get(lang, 0) + size
+        if not parts:
+            continue
+        # HTML and CSS only count as the main language when a repo has little else.
+        code = {k: v for k, v in parts.items() if k not in ("HTML", "CSS") and v >= .1 * sum(parts.values())}
+        main_lang[r["full_name"]] = max(code or parts, key=(code or parts).get)
+        for lang, size in parts.items():
             sizes[lang] = sizes.get(lang, 0) + size
-    skip = {"HTML", "CSS", "Jupyter Notebook"}
+    skip = {"HTML", "CSS", "Jupyter"}
     ranked = sorted(((n, s) for n, s in sizes.items() if n not in skip), key=lambda p: -p[1])
-    total = sum(s for _, s in ranked)
+
+    by_repo, by_commit = {}, {}
+    for lang in main_lang.values():
+        by_repo[lang] = by_repo.get(lang, 0) + 1
+    search = f"https://api.github.com/search/commits?q=author:{USER}&sort=author-date&per_page=100&page="
+    commits, page_no = 0, 1
+    while page_no <= 10:
+        found = json.loads(fetch(search + str(page_no)))
+        commits = found["total_count"]
+        for item in found["items"]:
+            lang = main_lang.get(item["repository"]["full_name"])
+            if lang:
+                by_commit[lang] = by_commit.get(lang, 0) + 1
+        if page_no * 100 >= commits:
+            break
+        page_no += 1
+    pulls = json.loads(fetch(f"https://api.github.com/search/issues?q=author:{USER}+type:pr&per_page=1"))["total_count"]
 
     longest = run = 0
     for _, n, _ in days:
@@ -155,7 +171,8 @@ def load_data():
     return {
         "days": days, "total": sum(n for _, n, _ in days), "active": sum(n > 0 for _, n, _ in days),
         "longest": longest, "current": current, "best": max(days, key=lambda d: d[1]),
-        "repos": len(repos), "langs": [(n, 100 * s / total) for n, s in ranked[:6]],
+        "repos": len(repos), "langs": [n for n, _ in ranked],
+        "by_repo": by_repo, "by_commit": by_commit, "commits": commits, "pulls": pulls,
     }
 
 
@@ -254,7 +271,7 @@ def card(d, narrow):
     w, h = (420, 262) if narrow else (860, 214)
     s = Svg(w, h, f"{NAME}, full stack developer. {d['total']} contributions in the last year.")
     s.frame()
-    langs = [n for n, _ in d["langs"][:4]]
+    langs = d["langs"][:4]
     if narrow:
         s.text(24, 42, f"@{USER}", "m", 14, SOFT)
         s.text(24, 78, "Andre Al Farizi", "h", 29)
@@ -274,11 +291,48 @@ def card(d, narrow):
     s.save(f"card{'-narrow' if narrow else ''}.svg")
 
 
+TOKENS = re.compile(r"""(?P<str>f?"[^"]*")|(?P<kw>\b(?:class|def)\b)|(?P<self>\bself\b)|(?P<fn>\b(?:Andre|__init__|say_hi|print)\b)|(?P<rest>.)""")
+INK = {"str": "#a9d4ff", "kw": ACCENT, "self": MUTED, "fn": SOFT, "rest": TEXT}
+
+
+def about(narrow):
+    source = Path(__file__).resolve().parent / ("andre_narrow.py" if narrow else "andre.py")
+    lines = source.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    w = 420 if narrow else 860
+    gutter, row = (42, 20) if narrow else (60, 23)
+    size = min(14.6, (w - gutter - 22) / (.6 * max(map(len, lines))))
+    adv = size * .6
+    top = 68
+    h = top + row * len(lines) + 12
+    s = Svg(w, h, "andre.py. " + " ".join(" ".join(lines).split()))
+    s.frame("andre.py", None if narrow else "Python")
+    s.css.append("@keyframes ln{0%{opacity:0;transform:translateX(-6px)}100%{opacity:1;transform:none}}.ln{animation:ln .35s ease-out both}"
+                 "@keyframes bl{0%,50%{opacity:1}50.1%,100%{opacity:0}}.bl{animation:bl 1.1s linear infinite}")
+    for i, line in enumerate(lines):
+        y = top + i * row + row * .55
+        s.text(gutter - 16, y, str(i + 1), "m", size - 1.5, "#4d6a92", "end")
+        s.add(f'<g class="ln" style="animation-delay:{i * .07:.2f}s">')
+        runs, at = [], 0
+        for token in TOKENS.finditer(line):
+            kind = token.lastgroup
+            if runs and runs[-1][0] == kind:
+                runs[-1][2] += token.group()
+            else:
+                runs.append([kind, token.start(), token.group()])
+        for kind, start, text in runs:
+            if text.strip():
+                s.text(gutter + start * adv, y, text, "n" if kind == "kw" else "m", size, INK[kind])
+        s.add("</g>")
+    end = gutter + (len(lines[-1]) + .3) * adv
+    s.add(f'<rect class="bl" x="{end:.1f}" y="{y - size * .82:.1f}" width="{adv:.1f}" height="{size * 1.1:.1f}" fill="{SOFT}"/>')
+    s.save(f"about{'-narrow' if narrow else ''}.svg")
+
+
 def scan(d, narrow):
     rows_ = [
         ("campus", "Universitas Sumatera Utara"), ("major", "Information Technology"),
         ("focus", "Web, mobile, database"),
-        ("languages", ", ".join(n for n, _ in d["langs"][:3])),
+        ("languages", ", ".join(d["langs"][:3])),
         ("repositories", str(d["repos"])), ("active days", f"{d['active']} in the last year"),
         ("longest streak", f"{d['longest']} days"), ("contact", f"github.com/{USER}"),
     ]
@@ -289,7 +343,7 @@ def scan(d, narrow):
     cols = int((pw - 24) / cw)
     photo = Image.open(Path(__file__).resolve().parent / "portrait.png")
     rows = round(cols * cw * photo.height / photo.width / ch)
-    ph = round(rows * ch + 13)
+    ph = round(rows * ch + 22)
     row_h = 30 if narrow else (ph - 12) / len(rows_)
     h = 56 + ph + (20 + round(row_h * len(rows_)) if narrow else 0) + 20
     s = Svg(w, h, "Profile scan. " + "; ".join(f"{a}: {b}" for a, b in rows_))
@@ -313,11 +367,17 @@ def scan(d, narrow):
     for tone, uses in layers.items():
         s.add(f'<g fill="{tone}">{"".join(uses)}</g>')
     s.add("</g>")
+    # One moving group holds the scan line and a cover below it, so the portrait
+    # appears exactly where the line has passed and is erased on the way back up.
     s.defs["sl"] = ('<linearGradient id="sl" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7cc0ff" stop-opacity="0"/>'
-                    '<stop offset=".9" stop-color="#7cc0ff" stop-opacity=".32"/><stop offset="1" stop-color="#d8ecff" stop-opacity=".9"/></linearGradient>'
+                    '<stop offset="1" stop-color="#7cc0ff" stop-opacity=".38"/></linearGradient>'
                     f'<clipPath id="pc"><rect x="21" y="57" width="{pw - 2}" height="{ph - 2}" rx="7"/></clipPath>')
-    s.css.append(f"@keyframes scan{{0%{{transform:none}}100%{{transform:translateY({ph + 60}px)}}}}.scan{{animation:scan 4.5s linear infinite}}")
-    s.add(f'<g clip-path="url(#pc)"><rect class="scan" x="20" y="-4" width="{pw}" height="60" fill="url(#sl)"/></g>')
+    off = ph + 50
+    s.css.append(f"@keyframes scan{{0%,2%{{transform:none}}46%,74%{{transform:translateY({off}px)}}98%,100%{{transform:none}}}}.scan{{animation:scan 9s linear infinite}}")
+    s.add(f'<g clip-path="url(#pc)"><g class="scan" transform="translate(0 {off})">'
+          f'<rect x="20" y="57" width="{pw}" height="{ph + 60}" fill="{INNER}"/>'
+          f'<rect x="20" y="13" width="{pw}" height="44" fill="url(#sl)"/>'
+          f'<rect x="20" y="56" width="{pw}" height="2" fill="#e4f2ff"/></g></g>')
     x = 24 if narrow else 20 + pw + 28
     y = 56 + ph + 34 if narrow else 56 + row_h * .5 + 11
     for i, (a, b) in enumerate(rows_):
@@ -329,25 +389,48 @@ def scan(d, narrow):
     s.save(f"scan{'-narrow' if narrow else ''}.svg")
 
 
+# Groups that share a line on wide screens. Every line is stretched to full width.
+STACK_ROWS = [["Web frameworks", "Mobile frameworks"], ["CSS frameworks", "Platforms and libraries"], ["Languages"],
+              ["Database"], ["Data and ML", "APIs"], ["Tools"]]
+
+
 def stack(narrow):
-    w = 420 if narrow else 860
-    s = Svg(w, 0, "Tech stack. " + ". ".join(f"{g}: {', '.join(i)}" for g, i in STACK))
-    s.css.append("@keyframes chip{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:none}}.chip{animation:chip .5s ease-out both}")
-    y = 62
-    body = s.body
-    for gi, (group, items) in enumerate(STACK):
-        if narrow:
-            s.text(24, y + 12, group, "s", 16, SOFT)
-            y = chips(s, 24, y + 24, w - 20, items, 13, pad=10, delay=gi * .15) + 22
-        else:
-            s.text(30, y + 21, group, "s", 17, SOFT)
-            y = chips(s, 146, y, w - 24, items, 13, gap=7, pad=10, height=32, delay=gi * .15) + 14
-            if gi < len(STACK) - 1:
-                s.add(f'<path d="M30 {y}H{w - 30}" stroke="{LINE}" stroke-opacity=".6"/>')
-                y += 14
-    s.h = y + 10
-    s.body = []
-    s.frame("ls ~/stack", None if narrow else f"{sum(len(i) for _, i in STACK)} entries")
+    w, pad, gap, between = (420, 20, 8, 0) if narrow else (860, 28, 9, 24)
+    height, icon, head = 78, 28, 26
+    groups = {}
+    for item in STACK:
+        groups.setdefault(item["group"], []).append(item)
+    s = Svg(w, 0, "Tech stack. " + ". ".join(f"{g}: {', '.join(i['name'] for i in items)}" for g, items in groups.items()))
+    s.css.append("@keyframes tile{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}.tile{animation:tile .5s ease-out both}"
+                 f"@keyframes lit{{0%,6%,100%{{stroke:{LINE}}}3%{{stroke:{SOFT}}}}}.lit{{animation:lit 9s linear infinite}}")
+
+    def draw(item, x, y, tile, order):
+        drawn = icon * item.get("zoom", 1)
+        k = drawn / item["size"]
+        s.add(f'<g class="tile" style="animation-delay:{order * .05:.2f}s">'
+              f'<rect class="lit" style="animation-delay:{1.5 + order * .3:.1f}s" x="{x:.1f}" y="{y:.1f}" width="{tile:.1f}" height="{height}" rx="8" fill="{INNER}" stroke="{LINE}"/>'
+              f'<path transform="translate({x + (tile - drawn) / 2:.1f} {y + 14 + (icon - drawn) / 2:.1f}) scale({k:.4f})" fill="#b9dcff" d="{item["path"]}"/>')
+        size = min(13, 13 * (tile - 8) / width(item["name"], "b", 13))
+        s.text(x + tile / 2, y + 63, item["name"], "b", size, TEXT, "middle")
+        s.add("</g>")
+
+    y = 70
+    lines = [[g] for line in STACK_ROWS for g in line] if narrow else STACK_ROWS
+    for r, line in enumerate(lines):
+        count = 4 if narrow else sum(len(groups[g]) for g in line)
+        tile = (w - 2 * pad - gap * (count - len(line)) - between * (len(line) - 1)) / count
+        x, rows = pad, 1
+        for g in line:
+            s.text(x, y, g, "s", 16, SOFT)
+            for i, item in enumerate(groups[g]):
+                row, col = divmod(i, count)
+                draw(item, x + col * (tile + gap), y + 12 + row * (height + gap), tile, r + row + col)
+            rows = max(rows, -(-len(groups[g]) // count))
+            x += len(groups[g]) * (tile + gap) - gap + between
+        y += 12 + rows * (height + gap) - gap + head + 8
+    s.h = round(y - head - 8 + pad)
+    body, s.body = s.body, []
+    s.frame("ls stack/", None if narrow else f"{len(STACK)} entries")
     s.body += body
     s.save(f"stack{'-narrow' if narrow else ''}.svg")
 
@@ -380,80 +463,188 @@ def activity(d, narrow):
             s.add(f'<rect x="{lx + i * 15}" y="31" width="12" height="12" rx="2" fill="{c}"/>')
         s.text(w - pad, 42, "More", "b", 13, MUTED, "end")
 
-    dur, start, end = 16, .04, .80
+    # The jet flies right for the first half of the loop and back for the second.
+    # Every target shares one timeline per level or row, shifted by a negative delay.
+    dur, shot = 20, .35
     x_of = lambda i: pad + i * pitch
     busiest = sorted(((n, wi, day) for wi, wk in enumerate(weeks) for day, n, _ in wk if n), reverse=True)
     targets, used = {}, set()
     for n, wi, day in busiest:
-        if wi not in used and len(targets) < (12 if narrow else 20):
-            used.add(wi)
-            targets[day] = len(targets)
+        way = 0 if (wi, 0) not in used else 1
+        if len(targets) % 2 and (wi, 1) not in used:
+            way = 1
+        if (wi, way) in used or len(targets) >= (16 if narrow else 28):
+            continue
+        used.add((wi, way))
+        across = wi / (len(weeks) - 1)
+        targets[day] = dur * (across / 2 if way == 0 else 1 - across / 2)
+    for lv in range(1, 5):
+        s.css.append(f"@keyframes h{lv}{{0%{{fill:#fff}}3%,34%{{fill:{LEVELS[0]}}}40%,99.9%{{fill:{LEVELS[lv]}}}100%{{fill:#fff}}}}.h{lv}{{animation:h{lv} {dur}s linear infinite}}")
     jet_y = bottom + 26
+    hit = 100 * shot / dur
+    for row in range(7):
+        rise = jet_y - 10 - (top + row * pitch) - cell / 2
+        s.css.append(f"@keyframes b{row}{{0%{{opacity:1;transform:none}}{hit:.2f}%{{opacity:1;transform:translateY({-rise:.1f}px)}}{hit + .01:.2f}%,100%{{opacity:0;transform:translateY({-rise:.1f}px)}}}}.b{row}{{animation:b{row} {dur}s linear infinite}}")
     month, last_x = None, -99
     shots = []
     for wi, wk in enumerate(weeks):
         x = x_of(wi)
         if wk[0][0].month != month and x - last_x > 30 and x < w - pad - 20:
-            month, last_x = wk[0][0].month, x
+            last_x = x
             s.text(x, top - 10, wk[0][0].strftime("%b"), "b", 12.5, MUTED)
         month = wk[0][0].month
         for day, n, lv in wk:
-            y = top + ((day.weekday() + 1) % 7) * pitch
-            box = f'x="{x:.1f}" y="{y:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="2"'
+            row = (day.weekday() + 1) % 7
+            y = top + row * pitch
+            box = f'x="{x:.1f}" y="{y:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="2" fill="{LEVELS[lv]}"'
             if day in targets:
-                i = targets[day]
-                t = 100 * (start + (end - start) * wi / (len(weeks) - 1))
-                s.css.append(f"@keyframes h{i}{{0%,{t:.2f}%{{fill:{LEVELS[lv]}}}{t + .5:.2f}%{{fill:#fff}}{t + 2.5:.2f}%,93%{{fill:{LEVELS[0]}}}98%,100%{{fill:{LEVELS[lv]}}}}}.h{i}{{animation:h{i} {dur}s linear infinite}}")
-                s.add(f'<rect class="h{i}" {box} fill="{LEVELS[lv]}"/>')
-                dy = jet_y - 10 - y - cell / 2
-                s.css.append(f"@keyframes b{i}{{0%,{t - 2:.2f}%{{opacity:0;transform:none}}{t - 1.9:.2f}%{{opacity:1;transform:none}}{t:.2f}%{{opacity:1;transform:translateY({-dy:.1f}px)}}{t + .1:.2f}%,100%{{opacity:0;transform:translateY({-dy:.1f}px)}}}}.b{i}{{animation:b{i} {dur}s linear infinite}}")
-                shots.append(f'<rect class="b{i}" x="{x + cell / 2 - 1:.1f}" y="{jet_y - 14:.1f}" width="2" height="8" rx="1" fill="#d8ecff" opacity="0"/>')
+                fired = targets[day]
+                s.add(f'<rect class="h{lv}" style="animation-delay:{fired + shot - 2 * dur:.2f}s" {box}/>')
+                shots.append(f'<rect class="b{row}" style="animation-delay:{fired - 2 * dur:.2f}s" x="{x + cell / 2 - 1:.1f}" y="{jet_y - 14:.1f}" width="2" height="8" rx="1" fill="#d8ecff" opacity="0"/>')
             else:
-                s.add(f'<rect {box} fill="{LEVELS[lv]}"/>')
+                s.add(f'<rect {box}/>')
     s.add("".join(shots))
     a, b = x_of(0) + cell / 2, x_of(len(weeks) - 1) + cell / 2
-    mid = (a + b) / 2
-    s.css.append(f"@keyframes jet{{0%{{transform:translateX({-mid - 30:.1f}px)}}{start * 100:.0f}%{{transform:translateX({a - mid:.1f}px)}}{end * 100:.0f}%{{transform:translateX({b - mid:.1f}px)}}86%,100%{{transform:translateX({w - mid + 40:.1f}px)}}}}.jet{{animation:jet {dur}s linear infinite}}"
+    s.css.append(f"@keyframes jet{{0%,100%{{transform:none}}50%{{transform:translateX({b - a:.1f}px)}}}}.jet{{animation:jet {dur}s linear infinite}}"
                  "@keyframes fl{50%{transform:scaleY(.5)}}.fl{animation:fl .18s linear infinite;transform-origin:0 9px}")
-    s.add(f'<g class="jet"><g transform="translate({mid:.1f} {jet_y:.1f})"><path class="fl" d="M-2.5 9L0 18L2.5 9Z" fill="#559fff"/>'
+    s.add(f'<g class="jet"><g transform="translate({a:.1f} {jet_y:.1f})"><path class="fl" d="M-2.5 9L0 18L2.5 9Z" fill="#559fff"/>'
           '<path d="M0 -13L2.6 -4L12 6V9L3 6.5L2.4 10H-2.4L-3 6.5L-12 9V6L-2.6 -4Z" fill="#e4efff"/></g></g>')
     s.save(f"activity{'-narrow' if narrow else ''}.svg")
 
 
-def signal(d, narrow):
-    w = 420 if narrow else 860
-    pad = 24 if narrow else 30
-    best_day, best_n, _ = d["best"]
-    tiles = [("Current streak", f"{d['current']} days"), ("Longest streak", f"{d['longest']} days"),
-             ("Active days", str(d["active"])), (f"Best day, {best_day.day} {best_day:%b}", str(best_n))]
-    h = 452 if narrow else 286
-    s = Svg(w, h, "Code by language: " + ", ".join(f"{n} {p:.0f}%" for n, p in d["langs"]) + ". " + ". ".join(f"{a}: {b}" for a, b in tiles))
+def day_range(days, length_of):
+    """First and last date of the longest or the current run of active days."""
+    best = run = []
+    for day, n, _ in days:
+        run = run + [day] if n else []
+        if len(run) >= max(1, len(best)):
+            best = run
+        if length_of == "current" and n == 0 and day != days[-1][0]:
+            best = []
+    if not best:
+        return "no active run"
+    a, b = best[0], best[-1]
+    return f"{a.day} {a:%b}" if a == b else f"{a.day} {a:%b} to {b.day} {b:%b}"
+
+
+def stats(d, narrow):
+    w, h = (420, 440) if narrow else (860, 250)
+    rows_ = [("Commits", f"{d['commits']:,}"), ("Pull requests", str(d["pulls"])),
+             ("Public repositories", str(d["repos"])), ("Active days", str(d["active"]))]
+    s = Svg(w, h, "Stats: " + ", ".join(f"{a} {b}" for a, b in rows_) + f". Current streak {d['current']} days, longest streak {d['longest']} days.")
     s.frame()
-    s.text(pad, 42, "Code by language", "h", 21)
-    s.text(pad, 66, "Share of source code, markup and notebooks excluded", "b", 15, MUTED)
-    bar_x = pad + 96
-    right = w - pad if narrow else 520
-    full = right - bar_x - 46
-    top_pct = d["langs"][0][1]
-    s.css.append("@keyframes grow{0%{transform:scaleX(0)}100%{transform:none}}.g{animation:grow 1.1s cubic-bezier(.2,.7,.2,1) both}")
-    for i, (name, pct) in enumerate(d["langs"]):
-        y = 92 + i * 28
-        bw = max(4, full * pct / top_pct)
-        s.text(pad, y + 12, name, "b", 15.5)
-        s.add(f'<g transform="translate({bar_x} {y})"><path class="g" style="animation-delay:{i * .08:.2f}s" d="M0 0H{bw - 4:.1f}a4 4 0 0 1 4 4V11a4 4 0 0 1 -4 4H0Z" fill="{ACCENT}"/></g>')
-        s.text(bar_x + bw + 9, y + 12, f"{pct:.0f}%", "s", 14.5)
-    for i, (label, value) in enumerate(tiles):
-        if narrow:
-            x, y = pad + (i % 2) * 190, 296 + (i // 2) * 74
-        else:
-            x, y = 580 + (i % 2) * 136, 96 + (i // 2) * 86
-        s.text(x, y, label, "b", 14.5, MUTED)
-        s.text(x, y + 32, value, "h", 25, SOFT)
-    if narrow:
-        s.add(f'<path d="M{pad} 270H{w - pad}" stroke="{LINE}"/>')
-    else:
-        s.add(f'<path d="M550 88V{h - 34}" stroke="{LINE}"/>')
-    s.save(f"signal{'-narrow' if narrow else ''}.svg")
+    pad = 24 if narrow else 30
+    right = w - pad if narrow else 330
+    s.text(pad, 44, "Stats", "h", 21)
+    for i, (a, b) in enumerate(rows_):
+        y = 86 + i * 38
+        s.text(pad, y, a, "b", 16, MUTED)
+        s.text(right, y, b, "s", 18, TEXT, "end")
+        if i < 3:
+            s.add(f'<path d="M{pad} {y + 14}H{right}" stroke="{LINE}" stroke-opacity=".6"/>')
+    s.add(f'<path d="M{pad} 226H{w - pad}" stroke="{LINE}"/>' if narrow else f'<path d="M365 30V{h - 30}" stroke="{LINE}"/>')
+    cx, cy, rad = (w / 2, 310, 50) if narrow else (612, 104, 54)
+    side = 138 if narrow else 160
+    first, last = d["days"][0][0], d["days"][-1][0]
+    share = d["current"] / max(1, d["longest"])
+    around = 2 * 3.14159 * rad
+    s.css.append(f"@keyframes ring{{0%{{stroke-dashoffset:{around * share:.1f}}}100%{{stroke-dashoffset:0}}}}.ring{{animation:ring 1.4s cubic-bezier(.2,.7,.2,1) both}}")
+    s.add(f'<circle cx="{cx}" cy="{cy}" r="{rad}" fill="none" stroke="{LEVELS[1]}" stroke-width="8"/>')
+    if share:
+        s.add(f'<circle class="ring" cx="{cx}" cy="{cy}" r="{rad}" fill="none" stroke="{SOFT}" stroke-width="8" stroke-linecap="round" '
+              f'stroke-dasharray="{around * share:.1f} {around * 2:.1f}" transform="rotate(-90 {cx} {cy})"/>')
+    s.text(cx, cy + 13, str(d["current"]), "h", 36, TEXT, "middle")
+    label = cy + rad + 34
+    s.text(cx, label, "Current streak", "s", 16, SOFT, "middle")
+    s.text(cx, label + 22, day_range(d["days"], "current"), "b", 13.5, MUTED, "middle")
+    for x, value, name, note in ((cx - side, f"{d['total']:,}", "Contributions", f"since {first:%b %Y}"),
+                                 (cx + side, str(d["longest"]), "Longest streak", day_range(d["days"], "longest"))):
+        s.text(x, cy + 11, value, "h", 30, TEXT, "middle")
+        s.text(x, label, name, "s", 14 if narrow else 16, SOFT, "middle")
+        s.text(x, label + 22, note, "b", 13.5, MUTED, "middle")
+    s.save(f"stats{'-narrow' if narrow else ''}.svg")
+
+
+SLICES = ["#d8ebff", "#8fc6ff", "#4a98ff", "#2a6bc8", "#1f4a88"]
+REST = "#4b5d78"
+
+
+def arc(cx, cy, r0, r1, a0, a1):
+    from math import cos, pi, sin
+    pt = lambda r, a: f"{cx + r * sin(2 * pi * a):.2f} {cy - r * cos(2 * pi * a):.2f}"
+    big = int(a1 - a0 > .5)
+    return f"M{pt(r1, a0)}A{r1} {r1} 0 {big} 1 {pt(r1, a1)}L{pt(r0, a1)}A{r0} {r0} 0 {big} 0 {pt(r0, a0)}Z"
+
+
+def languages(d, narrow):
+    w, h = (420, 520) if narrow else (860, 268)
+    charts = [("Top languages by repo", d["by_repo"], "repos"), ("Top languages by commit", d["by_commit"], "commits")]
+    s = Svg(w, h, ". ".join(f"{t}: " + ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda p: -p[1])) for t, c, _ in charts))
+    s.frame()
+    s.css.append("@keyframes sl{0%{opacity:0}100%{opacity:1}}.sl{animation:sl .5s ease-out both}")
+    for i, (title, counts, unit) in enumerate(charts):
+        ox, oy = (24, i * 254) if narrow else (30 + i * 415, 0)
+        ranked = sorted(counts.items(), key=lambda p: (-p[1], p[0]))
+        top = ranked[:5]
+        if len(ranked) > 5:
+            top.append(("Other", sum(v for _, v in ranked[5:])))
+        total = sum(v for _, v in top)
+        s.text(ox, oy + 44, title, "h", 19)
+        cx, cy = ox + 296, oy + 152
+        at = 0
+        for j, (name, v) in enumerate(top):
+            color = REST if name == "Other" else SLICES[j]
+            y = oy + 84 + j * 28
+            s.add(f'<rect x="{ox}" y="{y - 11}" width="13" height="13" rx="3" fill="{color}"/>')
+            s.text(ox + 23, y, name, "b", 15.5)
+            s.text(ox + 176, y, str(v), "s", 15, TEXT, "end")
+            s.add(f'<path class="sl" style="animation-delay:{j * .12:.2f}s" d="{arc(cx, cy, 44, 74, at, min(at + v / total, at + .9999))}" fill="{color}" stroke="{BG}" stroke-width="2.5"/>')
+            at += v / total
+        s.text(cx, cy + 4, str(total), "h", 22, TEXT, "middle")
+        s.text(cx, cy + 22, unit, "b", 13, MUTED, "middle")
+    s.add(f'<path d="M24 264H{w - 24}" stroke="{LINE}"/>' if narrow else f'<path d="M422 30V{h - 30}" stroke="{LINE}"/>')
+    s.save(f"languages{'-narrow' if narrow else ''}.svg")
+
+
+def months(d, narrow):
+    w, h = (420, 280) if narrow else (860, 290)
+    pad = 24 if narrow else 30
+    totals = {}
+    for day, n, _ in d["days"]:
+        totals[(day.year, day.month)] = totals.get((day.year, day.month), 0) + n
+    keys = sorted(totals)
+    values = [totals[k] for k in keys]
+    peak = max(values)
+    step = next(q for q in (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000) if peak / q <= 4)
+    ceil = step * -(-peak // step)
+    x0, x1, y0, y1 = pad + 34, w - pad - 14, h - 48, 92
+    px = [x0 + (x1 - x0) * i / (len(keys) - 1) for i in range(len(keys))]
+    py = [y0 - (y0 - y1) * v / ceil for v in values]
+    name = lambda k: dt.date(k[0], k[1], 1).strftime("%b")
+    s = Svg(w, h, "Contributions per month: " + ", ".join(f"{name(k)} {k[0]} {v}" for k, v in zip(keys, values)))
+    s.frame()
+    s.text(pad, 44, "Contributions per month", "h", 21)
+    for q in range(0, ceil + 1, step):
+        y = y0 - (y0 - y1) * q / ceil
+        s.add(f'<path d="M{x0} {y:.1f}H{x1}" stroke="{LINE}" stroke-opacity="{1 if q == 0 else .55}"/>')
+        s.text(x0 - 10, y + 4.5, str(q), "b", 13, MUTED, "end")
+    # Monotone curve: never rises above or dips below the monthly values.
+    n = len(px)
+    gx = px[1] - px[0]
+    m = [(py[i + 1] - py[i]) / gx for i in range(n - 1)]
+    slope = [m[0]] + [0 if m[i - 1] * m[i] <= 0 else 2 * m[i - 1] * m[i] / (m[i - 1] + m[i]) for i in range(1, n - 1)] + [m[-1]]
+    line = f"M{px[0]:.1f} {py[0]:.1f}" + "".join(
+        f"C{px[i] + gx / 3:.1f} {py[i] + slope[i] * gx / 3:.1f} {px[i + 1] - gx / 3:.1f} {py[i + 1] - slope[i + 1] * gx / 3:.1f} {px[i + 1]:.1f} {py[i + 1]:.1f}" for i in range(n - 1))
+    s.defs["reveal"] = f'<clipPath id="reveal"><rect class="rv" x="{x0 - 6}" y="0" width="{x1 - x0 + 40}" height="{h}"/></clipPath>'
+    s.css.append(f"@keyframes rv{{0%{{transform:translateX({x0 - x1 - 46}px)}}100%{{transform:none}}}}.rv{{animation:rv 2s ease-out both}}")
+    s.add(f'<g clip-path="url(#reveal)"><path d="{line}L{px[-1]:.1f} {y0}L{px[0]:.1f} {y0}Z" fill="{ACCENT}" fill-opacity=".16"/>'
+          f'<path d="{line}" fill="none" stroke="{ACCENT}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>')
+    top = values.index(peak)
+    s.add(f'<circle cx="{px[top]:.1f}" cy="{py[top]:.1f}" r="5" fill="{SOFT}" stroke="{BG}" stroke-width="2"/></g>')
+    s.text(px[top] - (12 if top > n / 2 else -12), py[top] + 5, f"{peak:,} in {name(keys[top])}", "s", 15, TEXT, "end" if top > n / 2 else "start")
+    for i in range(0, n, 2):
+        s.text(px[i], y0 + 24, name(keys[i]) + (f" {keys[i][0]}" if i == 0 and not narrow else ""), "b", 13, MUTED, "middle")
+    s.save(f"months{'-narrow' if narrow else ''}.svg")
 
 
 if __name__ == "__main__":
@@ -461,8 +652,11 @@ if __name__ == "__main__":
     for small in (False, True):
         header(small)
         card(data, small)
+        about(small)
         scan(data, small)
         stack(small)
         activity(data, small)
-        signal(data, small)
+        stats(data, small)
+        languages(data, small)
+        months(data, small)
     print({k: v for k, v in data.items() if k != "days"})
