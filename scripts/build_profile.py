@@ -390,8 +390,8 @@ def scan(d, narrow):
 
 
 # Groups that share a line on wide screens. Every line is stretched to full width.
-STACK_ROWS = [["Web frameworks", "Mobile frameworks"], ["CSS frameworks", "Platforms and libraries"], ["Languages"],
-              ["Database"], ["Data and ML", "APIs"], ["Tools"]]
+STACK_ROWS = [["Programming languages"], ["Frameworks"], ["Markup and style", "Libraries and runtime"],
+              ["Database"], ["Data and ML", "Platforms and APIs"], ["Tools"]]
 
 
 def stack(narrow):

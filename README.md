@@ -30,7 +30,7 @@ I study Information Technology at Universitas Sumatera Utara and build web and m
 
 <p><picture>
   <source media="(max-width: 640px)" srcset="https://raw.githubusercontent.com/andrefarizi/andrefarizi/main/assets/stack-narrow.svg">
-  <img src="./assets/stack.svg" width="100%" alt="Web frameworks: Laravel, Livewire, Filament, React, Next.js, Express. Mobile frameworks: Flutter, Jetpack Compose. CSS frameworks: Tailwind CSS, Bootstrap. Platforms and libraries: HTML, CSS, Node.js, Vite, Three.js, Android. Languages: Python, PHP, JavaScript, TypeScript, Dart, Kotlin, Java, C++, C. Database: Supabase, Neon, PostgreSQL, MySQL, MariaDB, SQLite, Prisma, SPARQL. Data and ML: pandas, NumPy, scikit-learn, Streamlit, Jupyter. APIs: Google Maps, Gemini. Tools: Git, GitHub, Docker, Nginx, Vercel, Figma, VS Code, Gradle">
+  <img src="./assets/stack.svg" width="100%" alt="Programming languages: Python, PHP, JavaScript, TypeScript, Dart, Kotlin, Java, C++, C. Frameworks: Laravel, Livewire, Filament, Next.js, Express, Flutter, Jetpack Compose, Tailwind CSS, Bootstrap. Markup and style: HTML, CSS. Libraries and runtime: React, Three.js, Node.js, Vite. Database: Supabase, Neon, PostgreSQL, MySQL, MariaDB, SQLite, Prisma, SPARQL. Data and ML: pandas, NumPy, scikit-learn, Streamlit, Jupyter. Platforms and APIs: Android, Google Maps, Gemini. Tools: Git, GitHub, Docker, Nginx, Vercel, Figma, VS Code, Gradle">
 </picture></p>
 
 ## GitHub stats
