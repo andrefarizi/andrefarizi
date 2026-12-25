@@ -1,12 +1,13 @@
 {
- "commits": 906,
+ "commits": 912,
  "pulls": 20,
  "by_commit": {
-  "Dart": 215,
+  "Dart": 218,
   "PHP": 64,
   "TypeScript": 214,
   "Kotlin": 166,
   "Jupyter": 15,
-  "Java": 19
+  "Java": 19,
+  "HTML": 16
  }
 }
